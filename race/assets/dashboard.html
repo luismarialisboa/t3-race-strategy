@@ -4217,7 +4217,7 @@ render();
     const kind = lost ? 'unknown' : ended ? 'problem' : status.state;
     const message = lost ? 'Status unknown · connection lost'
       : ended ? 'Recording ended by itself'
-      : {idle:'Not recording',starting:'Starting · waiting for timing data',recording:'Recording',
+      : {idle:status.automatic ? 'Waiting for the next session' : 'Not recording',finishing:'Session finished · saving',starting:'Starting · waiting for timing data',recording:'Recording',
         problem:{feed:'Not saving · timing feed disconnected',waiting:'Nothing saved yet',stalled:'Not saving'}[status.problem]}[status.state];
     const state = get('recording-state');
     state.dataset.state = kind;
@@ -4232,9 +4232,9 @@ render();
     get('recording-active').hidden = !source.recordUrl || !active;
     get('recording-start').disabled = get('recording-stop').disabled = recordingBusy || lost;
     recordingChip.hidden = !active && !ended;
-    recordingChip.dataset.state = kind === 'recording' ? 'recording' : kind === 'starting' ? 'busy' : 'problem';
+    recordingChip.dataset.state = kind === 'recording' ? 'recording' : kind === 'starting' || kind === 'finishing' ? 'busy' : 'problem';
     setText(recordingChip,recordingChip.hidden ? '' : lost ? 'Recording status unknown' : ended ? 'Recording ended by itself'
-      : kind === 'problem' ? 'Recording is not saving' : kind === 'starting' ? 'Recording is starting' : 'Recording');
+      : kind === 'problem' ? 'Recording is not saving' : kind === 'starting' ? 'Recording is starting' : kind === 'finishing' ? 'Session finished · saving' : 'Recording');
   }
   async function changeRecording(body) {
     if (recordingBusy) return;

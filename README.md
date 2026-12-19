@@ -118,10 +118,15 @@ The top of the Strategy page holds the controls used during a race.
   for everyone in the workspace and for one timing session. **Back to automatic** returns to the timing.
 - **Driver on car** sets the driver of the current stint. While the car is in the pits it sets the next stint's driver.
 - **Session recording** shows what was really saved, and when. The worker saves timing every 10 seconds. If it
-  is not running, any open desk or Pit TV does, and the desk warns about it. When the timing moves to
-  another session, such as from qualifying to the race, the recording is saved and a new one starts for that session,
-  named after it. This goes on until someone presses **Stop and save**, or one recording reaches 48 hours. The practice
-  replay is the exception: its recording ends with the loop, and the desk says so.
+  is not running, any open desk or Pit TV does, and the desk warns about it.
+  - With **Portimão official live timing**, every session is recorded by itself, and nobody can stop it. It is saved
+    five minutes after the last change once the session has finished, or as soon as the next session starts. This
+    goes on for as long as the workspace keeps that source, also for other events on the same timing page.
+  - Recordings are named `ddmmyy_session`, such as `191226_C1 24H Endurance - Q2`, with the day the session started.
+  - On the **Recordings** page, **Session summary** lists the car's stints with the driver, best lap and laps of each.
+    Drivers come from the Strategy page. When nobody chose one, the driver in the race plan shows as planned.
+  - The other sources are recorded on request, until someone presses **Stop and save** or one recording reaches
+    48 hours. The recording of the practice replay ends with the loop, and the desk says so.
 
 ## Engineer workflow
 

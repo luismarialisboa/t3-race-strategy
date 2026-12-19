@@ -28,6 +28,8 @@ urlpatterns = [
     path("workspaces/<uuid:workspace_id>/clock/", views.race_clock, name="race_clock"),
     path("workspaces/<uuid:workspace_id>/recording/", views.recording, name="recording"),
     path("workspaces/<uuid:workspace_id>/recordings/", views.recordings, name="recordings"),
+    path("workspaces/<uuid:workspace_id>/recordings/<int:recording_id>/summary/", views.recording_summary,
+         name="recording_summary"),
     path("workspaces/<uuid:workspace_id>/restart/", views.restart, name="restart"),
     path("workspaces/<uuid:workspace_id>/invite/", views.invite, name="invite"),
     path("workspaces/<uuid:workspace_id>/telegram/", views.telegram, name="telegram"),

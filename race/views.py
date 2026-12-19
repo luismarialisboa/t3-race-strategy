@@ -38,8 +38,8 @@ from .models import TimingPlayback, TimingRecording
 from .portimao import VIEWER as PORTIMAO_VIEWER, portimao_snapshot
 from .raceclock import KEY as CLOCK_KEY, ClockError, change_clock, with_clock
 from .recordings import (
-    RECORDABLE, SAVED, SPEEDS, STALE, cover_for_worker, create_playback, playback_offset, recorded_snapshot,
-    recording_status, stop_recording,
+    AUTOMATIC, MANUAL, RECORDABLE, SAVED, SPEEDS, STALE, cover_for_worker, create_playback, playback_offset, recorded_snapshot,
+    recording_name, recording_status, stop_recording, summary_data,
 )
 from .shanghai import shanghai_snapshot
 from .telegram import (
@@ -58,6 +58,7 @@ DASHBOARD = (BASE / "race/assets/dashboard.html").read_text(encoding="utf-8")  #
 STORAGE_SCRIPT = (BASE / "race/assets/storage.js").read_text(encoding="utf-8")  # workspace sync strip
 PROPOSAL_SCRIPT = (BASE / "race/assets/proposal.js").read_text(encoding="utf-8")  # pit stop counts
 BOARD_SCRIPT = (BASE / "race/assets/board.js").read_text(encoding="utf-8")  # shared app header
+RECORDINGS_SCRIPT = (BASE / "race/assets/recordings.js").read_text(encoding="utf-8")
 DRIVER_SCRIPT = (BASE / "race/assets/driver.js").read_text(encoding="utf-8")
 User = get_user_model()
 
@@ -366,10 +367,11 @@ def workspaces(request):
         if edit_form.is_valid():
             with transaction.atomic():
                 previous = Workspace.objects.select_for_update().get(pk=space.pk)
-                if previous.source != edit_form.cleaned_data["source"] and TimingRecording.objects.filter(
-                    workspace=previous, stopped_at=None
-                ).exists():
-                    return HttpResponseBadRequest("Stop the timing recording before changing its source.")
+                active = TimingRecording.objects.select_for_update().filter(workspace=previous, stopped_at=None).first()
+                if active and previous.source != edit_form.cleaned_data["source"]:
+                    if previous.source not in AUTOMATIC:
+                        return HttpResponseBadRequest("Stop the timing recording before changing its source.")
+                    stop_recording(active, timezone.now(), SAVED)
                 space = edit_form.save()
                 sync_team_number(space, request.user)
             flash(request, f"{space.name} saved.")
@@ -493,7 +495,7 @@ def dashboard(request, workspace_id):
         boot["source"]["viewer"] = PORTIMAO_VIEWER
     if gate.can_manage and gate.workspace.source in {*RECORDABLE, Workspace.Source.RECORDING}:
         boot["source"]["recordingsUrl"] = reverse("recordings", args=[workspace_id])
-        if gate.workspace.source in RECORDABLE:
+        if gate.workspace.source in MANUAL:
             boot["source"]["recordUrl"] = reverse("recording", args=[workspace_id])
     if gate.can_edit and gate.workspace.source != Workspace.Source.SAMPLE:
         boot["source"]["clockUrl"] = reverse("race_clock", args=[workspace_id])
@@ -641,7 +643,7 @@ def race_clock(request, workspace_id):
 def start_recording(workspace_id, name):
     with transaction.atomic():
         space = Workspace.objects.select_for_update().get(pk=workspace_id)
-        if space.source not in RECORDABLE:
+        if space.source not in MANUAL:
             raise Http404
         TimingRecording.objects.get_or_create(workspace=space, stopped_at=None, defaults={"name": name})
 
@@ -652,15 +654,16 @@ def start_recording(workspace_id, name):
 def recording(request, workspace_id):
     """The desk's record button. It answers with the status that is now stored."""
     gate = access(request, workspace_id)
-    if not gate.can_manage or gate.workspace.source not in RECORDABLE:
+    if not gate.can_manage or gate.workspace.source not in MANUAL:
         raise Http404
     body = posted_json(request)
     if body.get("action") == "start":
-        name = str(body.get("name") or "").strip() or f"Session {timezone.now():%d %b %Y %H:%M} UTC"
+        snapshot = feed_snapshot(gate.workspace)
+        name = str(body.get("name") or "").strip() or recording_name(snapshot, timezone.now())
         if len(name) > 100:
             return JsonResponse({"error": "Enter a recording name up to 100 characters."}, status=400)
         start_recording(workspace_id, name)
-        cover_for_worker(gate.workspace, feed_snapshot(gate.workspace))
+        cover_for_worker(gate.workspace, snapshot)
     elif body.get("action") == "stop":
         with transaction.atomic():
             Workspace.objects.select_for_update().get(pk=workspace_id)
@@ -720,8 +723,10 @@ def recordings(request, workspace_id):
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "start":
-            name = request.POST.get("name", "").strip()
-            if not name or len(name) > 100:
+            if space.source not in MANUAL:
+                raise Http404
+            name = request.POST.get("name", "").strip() or recording_name(feed_snapshot(space), now)
+            if len(name) > 100:
                 return HttpResponseBadRequest("Enter a recording name up to 100 characters.")
             start_recording(workspace_id, name)
         elif action in {"stop", "replay"}:
@@ -733,6 +738,8 @@ def recordings(request, workspace_id):
                     return HttpResponseBadRequest("Choose a recording.")
                 recording = get_object_or_404(TimingRecording.objects.select_for_update(), workspace=space,
                                               pk=recording_id)
+                if action == "stop" and space.source in AUTOMATIC:
+                    return HttpResponseBadRequest("Every session of this workspace is recorded automatically.")
                 if action == "stop" and not recording.stopped_at:
                     stop_recording(recording, now, SAVED)
                 elif action == "replay":
@@ -749,9 +756,23 @@ def recordings(request, workspace_id):
     return render(request, "race/recordings.html", {
         "space": space, "entries": entries, "active": active,
         "worker_stale": active and (active.worker_at or active.started_at) < now - STALE,
-        "recordable": space.source in RECORDABLE, "can_create": gate.perms.can_create,
+        "proposal": PROPOSAL_SCRIPT, "recordings_script": RECORDINGS_SCRIPT,
+        "recordable": space.source in RECORDABLE, "automatic": space.source in AUTOMATIC, "can_create": gate.perms.can_create,
         "viewer": PORTIMAO_VIEWER if space.source == Workspace.Source.PORTIMAO else None,
     })
+
+
+@login_required
+@never_cache
+def recording_summary(request, workspace_id, recording_id):
+    """What the Recordings page needs to list one session's stints."""
+    gate = access(request, workspace_id)
+    if not gate.can_manage:
+        raise Http404
+    data = summary_data(get_object_or_404(TimingRecording, workspace=gate.workspace, pk=recording_id))
+    if data is None:
+        raise Http404
+    return JsonResponse(data)
 
 
 @login_required

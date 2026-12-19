@@ -32,23 +32,28 @@
 {% if active %}
 <p role="status"><strong>{{ active.name }}</strong> · {% if active.first_frame_at %}Recording{% else %}Waiting for first timing data{% endif %}</p>
 {% if active.status %}<p>{{ active.status }}</p>{% endif %}
+{% if active.first_frame_at %}<details class="session-summary" data-url="{% url 'recording_summary' space.pk active.pk %}"><summary>Session summary</summary><div aria-live="polite"></div></details>{% endif %}
 {% if worker_stale %}<p role="alert">The background worker is not running. Timing is saved only while someone has the desk or Pit TV open.</p>{% endif %}
-<form method="post">{% csrf_token %}<input type="hidden" name="recording" value="{{ active.pk }}"><button name="action" value="stop">Stop and save</button></form>
+{% if not automatic %}<form method="post">{% csrf_token %}<input type="hidden" name="recording" value="{{ active.pk }}"><button name="action" value="stop">Stop and save</button></form>{% endif %}
+{% elif automatic %}
+<p role="status">Waiting for the next session</p>
 {% elif recordable %}
 <form method="post" class="row">{% csrf_token %}
-<label>Recording name <input name="name" maxlength="100" required></label>
+<label>Recording name <input name="name" maxlength="100" placeholder="Optional"></label>
 <button name="action" value="start">Start recording</button>
 </form>
 <p>Timing is saved every 10 seconds while the background worker runs, or while someone has the desk or Pit TV open. The Strategy page shows the live status.</p>
 {% else %}
 <p>Choose a workspace with a live feed or a practice replay to record timing.</p>
 {% endif %}
+{% if automatic %}<p>Every session is recorded automatically. It is saved when it finishes or when the next session starts.</p>{% endif %}
 </section>
 <section>
 <h2>Saved sessions</h2>
 {% for entry in entries %}
 {% if entry.stopped_at %}
 <div><p><strong>{{ entry.name }}</strong> · {{ entry.started_at|utc|date:"j M Y H:i" }} UTC · {{ entry.status }}</p>
+{% if entry.first_frame_at %}<details class="session-summary" data-url="{% url 'recording_summary' space.pk entry.pk %}"><summary>Session summary</summary><div aria-live="polite"></div></details>{% endif %}
 {% if entry.first_frame_at and can_create %}
 <form method="post">{% csrf_token %}<input type="hidden" name="recording" value="{{ entry.pk }}"><button name="action" value="replay">Create replay workspace</button></form>
 {% elif not entry.first_frame_at %}<p>No timing was captured.</p>{% endif %}
@@ -56,5 +61,15 @@
 {% endif %}
 {% empty %}<p>No recordings yet.</p>{% endfor %}
 </section>
+<style>
+.session-summary{margin:.25rem 0 1rem}.session-summary > summary{display:inline-flex;align-items:center;min-height:2.75rem;color:var(--bright);font-weight:650;cursor:pointer}
+.session-summary > summary::before{content:"▸";margin-right:.5rem}.session-summary[open] > summary::before{content:"▾"}
+.session-summary > summary:focus-visible{outline:2px solid var(--bright);outline-offset:2px;border-radius:.35rem}
+.session-summary .stint-table{overflow-x:auto}.session-summary table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.session-summary th,.session-summary td{padding:.55rem .6rem;border-top:1px solid var(--line);text-align:left;white-space:nowrap}
+.session-summary th{color:var(--muted);font-weight:600;border-top:0}.session-summary .best{color:#dcb3ff;font-weight:750}
+</style>
+<script>{{ proposal|safe }}</script>
+<script>{{ recordings_script|safe }}</script>
 {% endif %}
 {% endblock %}
