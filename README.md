@@ -117,6 +117,9 @@ The top of the Strategy page holds the controls used during a race.
 - **Edit** sets the remaining time, and the live strategy then plans for that race length. It counts down from there,
   for everyone in the workspace and for one timing session. **Back to automatic** returns to the timing.
 - **Driver on car** sets the driver of the current stint. While the car is in the pits it sets the next stint's driver.
+- **Track limits this stint** counts the track limits of the driver on the car. It counts Race Control messages such as
+  "WARNING FLAG #33 - TRACK LIMITS" for this car. **−** and **+** correct the total. It turns red at the 5th. The 6th is a drive-through and the 10th a 60-second stop and go. The count
+  shows in the driver area and starts again when the driver changes.
 - **Session recording** shows what was really saved, and when. The worker saves timing every 10 seconds. If it
   is not running, any open desk or Pit TV does, and the desk warns about it. When the timing moves to
   another session, such as from qualifying to the race, the recording is saved and a new one starts for that session,

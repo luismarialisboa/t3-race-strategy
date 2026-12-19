@@ -589,7 +589,30 @@ function liveStints({settings,stops,alternate,edits,timing,raceSeconds}) {
       driverSeconds:row.finish-(offset ? row.start : proposal.driverStart),
       state:offset ? 'upcoming' : elapsed >= duration ? 'done' : entered != null ? 'pit' : 'now'});
   });
+  /* A stint that goes on after a pit visit without a driver change has several rows. Its count covers all of them:
+     the warnings from Race Control, corrected by what an engineer added or removed. */
+  const limits = new Map();
+  const driven = rows.filter(row=>row.state !== 'upcoming');
+  const addLimits = (row,count) => limits.set(row.driverStintNumber,(limits.get(row.driverStintNumber) ?? 0)+count);
+  for (const row of driven) addLimits(row,Number(corrections[row.number]?.trackLimits) || 0);
+  for (const time of timing?.limits ?? []) {
+    const row = driven.findLast(item=>item.start <= time);
+    if (row) addLimits(row,1);
+  }
+  for (const row of driven) row.trackLimits = Math.max(0,limits.get(row.driverStintNumber));
   return {live:true,proposed:proposal.rows.length > 0,rows};
+}
+/* When Race Control showed this car a track limits warning, as in "WARNING FLAG #33 - TRACK LIMITS". */
+function trackLimitTimes(messages,car) {
+  return (messages ?? []).filter(message=>/\bwarning flag\b.*\btrack limits?\b/i.test(message.text ?? '') &&
+    (message.cars ?? [message.car]).includes(car) && Number.isFinite(message.time)).map(message=>message.time);
+}
+/* Track limits are counted per driver stint: a warning at 5, a drive-through at 6 and a 60 s stop and go at 10. */
+function trackLimitStatus(count) {
+  if (count >= 10) return {level:'penalty',text:'60 s stop and go penalty'};
+  if (count >= 6) return {level:'penalty',text:'Drive-through penalty. 60 s stop and go at 10.'};
+  if (count === 5) return {level:'warning',text:'Warning. The next one is a drive-through.'};
+  return {level:'clear',text:'Warning at 5, drive-through at 6'};
 }
 function drivenSeconds(rows,driver,elapsed) {
   return rows.filter(row=>row.state !== 'upcoming' && String(row.driver).trim() === String(driver).trim())
@@ -613,6 +636,6 @@ function currentDriverStint(timing,edits,settings) {
   return {start,end,visits};
 }
 
-const t3Proposal = {driverOnCar,stopAndGoConflict,currentDriverStint,nextPitCall,liveStints,drivenSeconds,expectedSeconds,defaults,newStops,simulate,actualProjection,referencePlan};
+const t3Proposal = {driverOnCar,trackLimitStatus,trackLimitTimes,stopAndGoConflict,currentDriverStint,nextPitCall,liveStints,drivenSeconds,expectedSeconds,defaults,newStops,simulate,actualProjection,referencePlan};
 if (typeof module !== 'undefined' && module.exports) module.exports = t3Proposal;
 if (typeof window !== 'undefined') window.t3Proposal = t3Proposal;

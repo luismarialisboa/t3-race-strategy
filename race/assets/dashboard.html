@@ -67,7 +67,7 @@ td input,td select{min-width:85px;margin:0}td label{display:block;white-space:no
 .plan-short-stop td:first-child{box-shadow:inset 4px 0 #83d6fb}.plan-long-stop td:first-child{box-shadow:inset 4px 0 #386da5}
 .ballast-add{color:#a5f2a0;font-weight:700}.ballast-remove{color:#ffaaa6;font-weight:700}
 .ballast-load{font-weight:750}
-.race-status-strip{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(2,minmax(120px,auto)) minmax(100px,auto) minmax(0,1fr);gap:12px 24px;align-items:center;padding:16px 20px 14px;border:1px solid var(--edge);border-top:4px solid var(--accent);border-radius:0 0 14px 14px;background:var(--panel);box-shadow:0 8px 24px #020b10d4}
+.race-status-strip{display:grid;grid-template-columns:repeat(2,minmax(120px,auto)) minmax(100px,auto) minmax(0,1fr);gap:12px 24px;align-items:center;padding:16px 20px 14px;border:1px solid var(--edge);border-top:4px solid var(--accent);border-radius:0 0 14px 14px;background:var(--panel);box-shadow:0 8px 24px #020b10d4}
 .race-status-strip small{display:block;color:var(--muted);font-size:.75rem;font-weight:650;letter-spacing:.045em}
 .race-status-value{display:block;margin-top:3px;color:#f7fdff;font:750 clamp(1.45rem,3vw,2.4rem)/1 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 #race-remaining{color:var(--bright)}
@@ -79,7 +79,7 @@ td input,td select{min-width:85px;margin:0}td label{display:block;white-space:no
 .race-progress{grid-column:1/-1;width:100%;height:4px;border:0;border-radius:3px;overflow:hidden;background:var(--wash);appearance:none}
 .race-progress::-webkit-progress-bar{background:var(--wash)}.race-progress::-webkit-progress-value{background:var(--accent)}.race-progress::-moz-progress-bar{background:var(--accent)}
 @media(max-width:760px){.race-status-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px;padding:8px 10px}.race-status-value{font-size:clamp(.9rem,4vw,1.4rem)}.race-track-state{padding:3px 6px;font-size:.78rem}.race-last-message{grid-column:1/-1;padding:5px 8px}.race-last-message strong{font-size:.8rem}}
-@media print{.race-status-strip{position:static;box-shadow:none}}
+@media print{.race-status-strip{box-shadow:none}}
 .has-section-info{position:relative}
 .has-section-info > :is(h1,h2,.strategy-data-header,.pit-timer-header){padding-right:34px}
 .section-info{position:absolute;top:12px;right:12px;z-index:2}
@@ -113,11 +113,13 @@ td input,td select{min-width:85px;margin:0}td label{display:block;white-space:no
 body:not(.layout-editing) .panel-row-actions{display:none}
 .layout-panel > section{margin-top:0;max-width:none;min-width:0}
 .layout-panel > section[hidden]{display:none!important}.layout-panel > section.panel-sized{overflow:auto}
-.layout-panel .race-status-strip{position:static}.layout-sticky{position:sticky;top:0;z-index:5}
+/* Cards set to keep in view stay on screen while the page scrolls. pinPanels sets where each one stops. */
+@media screen{body:not(.layout-editing) .layout-pinned{position:sticky;top:var(--pin-top,0px);z-index:5;background:var(--base)}}
 .panel-toolbar{display:none;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:var(--wash);border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
 .panel-toolbar strong{margin-right:auto}.panel-toolbar button{margin:0;padding:2px 6px}
 .layout-editing .panel-toolbar,.panel-collapsed .panel-toolbar{display:flex}
-body:not(.layout-editing) .panel-collapsed .panel-toolbar button:not(:first-of-type){display:none}
+body:not(.layout-editing) .panel-collapsed .panel-toolbar button:not(:first-of-type),body:not(.layout-editing) :is(.panel-pin,.panel-pin-note){display:none}
+.panel-pin{display:inline-flex;align-items:center;gap:6px;min-height:28px;font-size:.87rem;cursor:pointer}.panel-pin input{width:18px;height:18px;margin:0}.panel-pin-note{color:#ffcb98;font-size:.82rem}
 .panel-edge{display:none;position:absolute;z-index:4;border:0;margin:0;padding:0;border-radius:0;background:transparent;touch-action:none}
 .layout-editing .layout-panel:not(.panel-collapsed) > .panel-edge{display:block}
 .panel-edge::after{content:"";position:absolute;background:var(--accent);opacity:.55;border-radius:3px;pointer-events:none}
@@ -243,9 +245,12 @@ tbody tr:not([class]):hover{background:var(--wash)}
 .adjustable-columns td label:has(> input[type=checkbox]){display:inline-flex;align-items:center}
 .adjustable-columns td input[type=number]{appearance:textfield}.adjustable-columns td input::-webkit-inner-spin-button{display:none}
 .app-nav{max-width:none}
+/* Two short rows, because this panel stays on screen. The pit window has the longest note. */
+@media(max-width:1000px){
+.live-focus{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 8px 8px}.live-focus .metric{padding:0 0 0 6px;font-size:.75rem;line-height:1.25}.live-focus .metric b{margin:2px 0;font-size:clamp(.95rem,3.4vw,1.35rem)}.live-focus .metric small{font-size:.75rem;line-height:1.25}.live-focus .metric:nth-child(6){grid-column:span 2}
+}
 @media(max-width:760px){
 .live-head h1{flex:1 0 100%}
-.live-focus{grid-template-columns:repeat(2,minmax(0,1fr))}.live-focus .metric b{font-size:1.35rem}.live-focus .metric:last-child:nth-child(odd){grid-column:1/-1}
 .adjustable-columns td button{min-height:40px}
 }
 /* Phones. Page tabs sit at the bottom under the thumb, stints are cards, wide tables keep the car in view. */
@@ -257,7 +262,7 @@ html{scroll-padding-bottom:84px}
 .app-nav a[aria-current]{box-shadow:inset 0 3px var(--accent)}
 .page-tools{display:flex;gap:8px;padding:0 12px 20px}.page-tools button{display:inline-flex;align-items:center;gap:8px;margin:0}.page-tools [hidden]{display:none}
 button:not(.column-grip,.panel-edge),input:not([type=checkbox],[type=radio],[type=range]),select,summary,details > summary{min-height:44px}
-.panel-toolbar button{min-width:44px}
+.panel-toolbar button{min-width:44px}.panel-pin{min-height:44px}
 .section-info{top:8px;right:8px}.section-info > summary{width:44px;height:44px}
 .section-info-body{top:48px}
 .has-section-info > :is(h1,h2,.strategy-data-header,.pit-timer-header){padding-right:48px}
@@ -331,6 +336,11 @@ table:has(> #control-messages) td:nth-child(4){white-space:normal;min-width:15re
 .desk-state[data-state="recording"]::before{background:#ff5f57;box-shadow:0 0 0 3px #ff5f5740}
 .desk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:10px}
 .desk-row button{margin:0;min-height:2.75rem}.desk-row label{flex:1 1 150px;min-width:0}.desk-row input,#desk-driver{width:100%;min-height:2.75rem}
+#desk-limits .desk-row{align-items:center;margin-top:0}#desk-limits button{min-width:3.5rem;font-size:1.3rem}
+#limit-count{min-width:2.2em;padding:.1em .3em;border-radius:.3em;font-size:1.8rem;text-align:center;font-variant-numeric:tabular-nums}
+#limit-status{margin:6px 0 0;font-weight:700}
+#desk-limits:is([data-level="warning"],[data-level="penalty"]) :is(#limit-count,#limit-status){background:#b3202c;color:#fff}
+#desk-limits:is([data-level="warning"],[data-level="penalty"]) #limit-status{padding:6px 10px;border-radius:6px}
 #desk-remaining{color:var(--bright);margin:0 0 6px;font-size:2rem}
 .workspace-sync .recording-chip[hidden]{display:none}
 .workspace-sync .recording-chip[role="status"][data-state="recording"]::before{background:#ff5f57}
@@ -347,6 +357,11 @@ table:has(> #control-messages) td:nth-child(4){white-space:normal;min-width:15re
 <div><h2 id="desk-driver-heading">Driver on car</h2>
 <select id="desk-driver" aria-labelledby="desk-driver-heading" disabled></select>
 <small id="desk-driver-note"></small></div>
+<div id="desk-limits" data-level="clear"><h2 id="desk-limits-heading">Track limits this stint</h2>
+<div class="desk-row" role="group" aria-labelledby="desk-limits-heading"><button type="button" id="limit-remove" aria-label="Remove one track limit" disabled>−</button><strong id="limit-count" role="status">—</strong><button type="button" id="limit-add" aria-label="Add one track limit" disabled>+</button></div>
+<small id="limit-stint"></small>
+<small id="limit-source"></small>
+<p id="limit-status"></p></div>
 <div id="desk-recording" hidden><h2>Session recording</h2>
 <div class="desk-state" id="recording-state" role="status">Not recording</div>
 <p class="desk-detail"><strong id="recording-name" translate="no"></strong> <span id="recording-detail"></span></p>
@@ -997,6 +1012,18 @@ let actualEdits = {};
 try { actualEdits = JSON.parse(window.t3Storage.getItem(actualKey)) ?? {}; }
 catch { byId('actual-save').textContent = 'Saved corrections could not be loaded.'; }
 
+/* When Race Control showed this car a track limits warning, as in "WARNING FLAG #33 - TRACK LIMITS". */
+function trackLimitTimes(messages,car) {
+  return (messages ?? []).filter(message=>/\bwarning flag\b.*\btrack limits?\b/i.test(message.text ?? '') &&
+    (message.cars ?? [message.car]).includes(car) && Number.isFinite(message.time)).map(message=>message.time);
+}
+/* Track limits are counted per driver stint: a warning at 5, a drive-through at 6 and a 60 s stop and go at 10. */
+function trackLimitStatus(count) {
+  if (count >= 10) return {level:'penalty',text:'60 s stop and go penalty'};
+  if (count >= 6) return {level:'penalty',text:'Drive-through penalty. 60 s stop and go at 10.'};
+  if (count === 5) return {level:'warning',text:'Warning. The next one is a drive-through.'};
+  return {level:'clear',text:'Warning at 5, drive-through at 6'};
+}
 function setActualTiming(snapshot) {
   actualTiming = snapshot;
   renderActualStrategy();
@@ -2172,7 +2199,7 @@ function renderActualStrategy() {
     reset.type = 'button';
     reset.textContent = 'Use feed';
     reset.setAttribute('aria-label','Use feed values for stint '+id);
-    const resetFields = Object.keys(corrected).filter(field => field !== 'notes' && field !== 'manualStint');
+    const resetFields = Object.keys(corrected).filter(field => !['notes','manualStint','trackLimits'].includes(field));
     reset.disabled = !resetFields.length;
     reset.onclick = () => {
       if (!confirm('Use feed values and clear manual overrides for stint '+id+'?')) return;
@@ -2238,7 +2265,7 @@ function renderActualStrategy() {
     plannedPit += stint.stop?.total ?? 0;
   }
   ownDriveTotals = {source:actualTiming.source,planned:theoretical,actual:driveTotals,plannedPit,actualPit,timeline,pitHistory,elapsed:actualTiming.elapsed,livePitWindow,completedDelta,currentDriver,
-    currentRow:synchronizedStints[proposal.index] ? proposal.index+1 : null};
+    currentRow:synchronizedStints[proposal.index] ? proposal.index+1 : null,driverRow:driverIndex+1};
   renderDriveComparison();
   renderRefuelChart();
   window.dispatchEvent(new Event('pit-eligibility-change'));
@@ -3883,7 +3910,7 @@ render();
       const dashboard = dashboards.get(page);
       const panel = document.createElement('article');
       const id = section.dataset.panel;
-      panel.className = 'layout-panel' + (id === 'race-status' ? ' layout-sticky' : '');
+      panel.className = 'layout-panel';
       panel.dataset.panelId = id;
       const title = section.querySelector('h2')?.textContent || section.getAttribute('aria-label');
       const state = layouts[id] ?? {};
@@ -3959,6 +3986,21 @@ render();
         })
       );
       controls.append(rowActions);
+      const pinLabel = document.createElement('label'), pin = document.createElement('input'), pinNote = document.createElement('small');
+      pinLabel.className = 'panel-pin';
+      pin.type = 'checkbox';
+      pin.setAttribute('aria-label','Keep in view '+title);
+      pin.onchange = () => {
+        state.pinned = pin.checked;
+        refresh();
+      };
+      pinLabel.append(pin,'Keep in view');
+      pinLabel.title = 'The card stays on screen while the page scrolls';
+      pinNote.className = 'panel-pin-note';
+      pinNote.setAttribute('role','status');
+      controls.append(pinLabel,pinNote);
+      // The race clock and our car stay in view unless someone turns it off.
+      const isPinned = () => state.pinned ?? ['race-status','car-summary'].includes(id);
       const drag = action('Drag to move','↔',()=>{});
       drag.draggable = true;
       drag.ondragstart = event => {
@@ -4031,15 +4073,43 @@ render();
         panel.classList.toggle('panel-collapsed',Boolean(state.collapsed));
         collapse.textContent = state.collapsed ? '+' : '−';
         collapse.setAttribute('aria-expanded',String(!state.collapsed));
+        pin.checked = isPinned();
       }
       function refresh() {
         applyState();
         storeLayout();
       }
-      dashboard.panels.push({id,panel,state,defaultSpan,applyState});
+      dashboard.panels.push({id,panel,state,defaultSpan,applyState,controls,pinNote,isPinned});
       panel.append(controls,section,...edges);
       dashboard.grid.append(panel);
       applyState();
+    }
+    // Pinned panels stack in page order. One that would leave too little room to read the page scrolls instead.
+    function pinPanels() {
+      const visible = [...dashboards].find(([page])=>!page.hidden)?.[1];
+      const editing = document.body.classList.contains('layout-editing');
+      const placed = [];
+      for (const element of visible?.grid.children ?? []) {
+        const {panel,controls,pinNote,isPinned} = visible.panels.find(item=>item.panel===element);
+        if (!isPinned()) {
+          panel.classList.remove('layout-pinned');
+          pinNote.textContent = '';
+          continue;
+        }
+        const box = panel.getBoundingClientRect();
+        // The editing toolbar is gone once editing ends, so it does not count.
+        const height = box.height-(editing ? controls.getBoundingClientRect().height+6 : 0);
+        const top = Math.max(0,...placed.filter(item=>item.left < box.right && box.left < item.right).map(item=>item.bottom));
+        const bottom = top+height;
+        const fits = bottom <= window.innerHeight*.7;
+        panel.classList.toggle('layout-pinned',fits);
+        panel.style.setProperty('--pin-top',top+'px');
+        const note = fits ? '' : 'Too tall to keep in view on this screen';
+        if (pinNote.textContent !== note) pinNote.textContent = note;
+        if (fits) placed.push({left:box.left,right:box.right,bottom});
+      }
+      const covered = editing ? 0 : Math.max(0,...placed.map(item=>item.bottom));
+      document.documentElement.style.scrollPaddingTop = covered ? covered+'px' : '';
     }
     for (const wrapper of document.querySelectorAll('.strategy-comparison,.live-columns')) wrapper.remove();
     for (const dashboard of dashboards.values()) {
@@ -4047,6 +4117,10 @@ render();
         dashboard.grid.append(panel);
       }
     }
+    const pinObserver = new ResizeObserver(pinPanels);
+    for (const {panels} of dashboards.values()) for (const {panel} of panels) pinObserver.observe(panel);
+    window.addEventListener('resize',pinPanels);
+    pinPanels();
     function storeLayout() {
       for (const {grid,panels} of dashboards.values()) {
         const order = [...grid.children];
@@ -4203,6 +4277,46 @@ render();
     renderActualStrategy();
   };
   window.addEventListener('pit-eligibility-change',paintDriverDesk);
+
+  // The count for the stint on the car: Race Control's warnings, plus or minus what was changed by hand.
+  // It covers several rows when the driver stayed in after a pit visit.
+  function stintLimits() {
+    const current = ownDriveTotals?.currentRow;
+    if (!actualTiming || !current) return null;
+    const edits = actualEdits[actualTiming.session] ?? {};
+    const first = Math.min(ownDriveTotals.driverRow,current);
+    let manual = 0;
+    for (let row=first;row<=current;row++) {
+      if (!edits[row]?.hiddenStint) manual += Number(edits[row]?.trackLimits) || 0;
+    }
+    const start = synchronizedStints[first-1]?.start ?? 0;
+    const reported = trackLimitTimes(messages,teamCar).filter(time=>time >= start).length;
+    return {first,current,manual,reported,count:Math.max(0,reported+manual)};
+  }
+  function paintLimits() {
+    const limits = stintLimits();
+    const status = limits && trackLimitStatus(limits.count);
+    get('desk-limits').dataset.level = status?.level ?? 'clear';
+    setText(get('limit-count'),limits ? String(limits.count) : '—');
+    setText(get('limit-stint'),limits ? 'Stint '+limits.first+' · '+ownDriveTotals.currentDriver : 'Waiting for car #'+teamCar+' in the timing.');
+    setText(get('limit-source'),limits ? 'Race Control: '+limits.reported+' · By hand: '+(limits.manual > 0 ? '+' : limits.manual < 0 ? '−' : '')+Math.abs(limits.manual) : '');
+    setText(get('limit-status'),status?.text ?? '');
+    get('limit-add').disabled = !canEdit || !limits;
+    get('limit-remove').disabled = !canEdit || !limits?.count;
+  }
+  function changeLimits(change) {
+    const limits = stintLimits();
+    if (!limits) return;
+    const edits = actualRowEdits(String(limits.current));
+    edits.trackLimits = (Number(edits.trackLimits) || 0)+change;
+    if (!edits.trackLimits) delete edits.trackLimits;
+    if (!Object.keys(edits).length) delete actualEdits[actualTiming.session][limits.current];
+    saveActualEdits();
+    renderActualStrategy();
+  }
+  get('limit-add').onclick = () => changeLimits(1);
+  get('limit-remove').onclick = () => changeLimits(-1);
+  window.addEventListener('pit-eligibility-change',paintLimits);
 
   let recordingBusy = false, lastRecording = null;
   function paintRecording(status) {

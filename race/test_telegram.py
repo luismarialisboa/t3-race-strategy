@@ -42,6 +42,7 @@ class MessageTests(SimpleTestCase):
             ("Cars 45 and 248, 10 second penalty", [45, 248]),
             ("Cars 45, 248 12:30 report to stewards", [45, 248]),
             ("Car #248: 5-second penalty for repeated track limits.", [248]),
+            ("WARNING FLAG #33 - TRACK LIMITS", [33]),
             ("Safety car deployed", []),
             ("Pit lane opens in 5 minutes", []),
         ):

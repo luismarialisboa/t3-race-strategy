@@ -31,6 +31,12 @@ article,section.panel{background:var(--panel);border:1px solid var(--line);borde
 .place{font-size:clamp(2.6rem,8vw,4.2rem)}
 .stat{font-size:1.5rem;font-variant-numeric:tabular-nums}
 section.panel{margin:.8rem 0}
+#track-limits{display:flex;align-items:center;gap:1.2rem}
+#track-limits h2{margin:0;font-size:1.1rem}
+#track-limits .stat{min-width:1.2em;font-size:clamp(2.6rem,8vw,4.2rem);text-align:center}
+#track-limit-status{margin:.2rem 0 0;font-weight:650}
+#track-limits:is([data-level="warning"],[data-level="penalty"]){background:#b3202c;border-color:#ff8a8f;color:#fff}
+#track-limits:is([data-level="warning"],[data-level="penalty"]) .kicker{color:#fff}
 .stint-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem}
 .stint-head h2{margin:0}
 .switch{display:inline-flex;gap:.2rem;padding:.2rem;border:1px solid var(--line);border-radius:.55rem;background:var(--base)}
@@ -53,6 +59,7 @@ section.panel{margin:.8rem 0}
 .c-driver .pill{margin-left:.4rem}
 .pill[data-kind="short"],.pill[data-kind="next"]{border-color:var(--bright);color:var(--bright)}
 .pill[data-kind="long"],.pill[data-kind="pit"],.pill[data-kind="penalty"]{border-color:#ffcb98;color:#ffcb98}
+.pill[data-kind="limit"]{border-color:#ff8a8f;background:#b3202c;color:#fff}
 .pill[data-kind="now"]{border-color:#a9ef86;background:#a9ef86;color:#0b2410}
 .pill[data-kind="you"]{border-color:var(--accent);background:var(--accent);color:var(--ink)}
 .pill[data-kind="done"],.pill[data-kind="planned"],.pill[data-kind="finish"],.pill[data-kind="job"]{color:var(--muted)}
@@ -106,8 +113,9 @@ th,td{text-align:left;padding:.45rem .3rem;border-bottom:1px solid var(--line);f
   .stint-table td > strong{grid-column:2}
   .stint-table .planned{grid-column:3;font-size:.9rem;font-variant-numeric:tabular-nums}
   .stint-table .off-plan{grid-column:4;justify-self:end;font-size:.85rem}
-  .stint-table .c-stop{grid-area:7 / 1 / 8 / -1}
-  .stint-table .c-stop::before{margin-right:.5rem}
+  .stint-table .c-limits{grid-area:7 / 1 / 8 / -1}
+  .stint-table .c-stop{grid-area:8 / 1 / 9 / -1}
+  .stint-table :is(.c-limits,.c-stop)::before{margin-right:.5rem}
   .stint-table tr[data-state="done"]{opacity:.6;filter:grayscale(1)}
   .stint-table tr[data-state="done"] td{opacity:1;filter:none}
   .stint-table tr.mine{box-shadow:inset 3px 0 var(--bright)}.stint-table tr.mine td:first-child{box-shadow:none}
@@ -147,6 +155,14 @@ th,td{text-align:left;padding:.45rem .3rem;border-bottom:1px solid var(--line);f
 <p class="kicker" id="countdown-label">Until you get in</p>
 <p class="hero" id="countdown">—</p>
 <p class="kicker" id="session-name">Waiting for timing</p>
+<section class="panel" id="track-limits" data-level="clear" aria-labelledby="track-limits-title">
+<p class="stat" id="track-limit-count">—</p>
+<div>
+<h2 id="track-limits-title">Track limits this stint</h2>
+<p class="kicker" id="track-limit-stint">No stint on the car yet</p>
+<p id="track-limit-status" role="status"></p>
+</div>
+</section>
 <div class="grid">
 <article><p class="kicker">Hours until the car</p><p class="stat" id="hours">—</p></article>
 <article><p class="kicker">Next stint</p><p class="stat" id="next-stint">—</p><p class="kicker" id="next-stint-number"></p></article>
@@ -165,7 +181,7 @@ th,td{text-align:left;padding:.45rem .3rem;border-bottom:1px solid var(--line);f
 <p id="stint-empty">No stints for this name yet.</p>
 <div style="overflow-x:auto">
 <table class="stint-table" data-view="mine">
-<thead><tr><th>Stint</th><th class="c-driver">Driver</th><th>Start</th><th>Finish</th><th>Drive</th><th>After</th><th>Status</th></tr></thead>
+<thead><tr><th>Stint</th><th class="c-driver">Driver</th><th>Start</th><th>Finish</th><th>Drive</th><th>Track limits</th><th>After</th><th>Status</th></tr></thead>
 <tbody id="stints"></tbody>
 </table>
 </div>

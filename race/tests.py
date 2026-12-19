@@ -965,6 +965,38 @@ process.stdout.write(JSON.stringify({planned, live, pit, late, over,
         self.assertFalse(data["fallback"])
         self.assertIsNone(data["none"])
 
+    def test_track_limits_count_per_driver_stint(self):
+        script = r"""
+const {liveStints, trackLimitStatus, trackLimitTimes} = require("./race/assets/proposal.js");
+const stints = [{start:0, entry:4000, exit:4130, driver:"Ana"}, {start:4130, entry:5000, exit:5030, driver:"Rui"},
+  {start:5030, driver:"Rui"}];
+const edits = {s:{1:{trackLimits:4}, 2:{trackLimits:3, stopAndGo:true}, 3:{trackLimits:2}}};
+const rows = liveStints({timing:{session:"s", elapsed:6000, stints}, edits}).rows;
+const said = (time, text, ...cars) => ({time, text, cars, car:cars[0] ?? null});
+// The one at 4100 comes while the car is in the pits, so it is still Ana's.
+const times = trackLimitTimes([said(100, "WARNING FLAG #33 - TRACK LIMITS", 33), said(4100, "Warning flag #7, #33 - track limits", 7, 33),
+  said(4500, "WARNING FLAG #33 - TRACK LIMITS", 33), said(5020, "WARNING FLAG #33 - TRACK LIMITS", 33),
+  said(5500, "WARNING FLAG #33 - TRACK LIMITS", 33), said(5600, "WARNING FLAG #34 - TRACK LIMITS", 34),
+  said(5700, "Car #33: 5-second penalty for repeated track limits.", 33), said(5800, "WARNING FLAG #33 - PIT LANE", 33),
+  said(null, "WARNING FLAG #33 - TRACK LIMITS", 33)], 33);
+process.stdout.write(JSON.stringify({counts:rows.slice(0, 4).map(row => row.trackLimits ?? null),
+  other:liveStints({timing:{session:"next", elapsed:6000, stints}, edits}).rows[0].trackLimits,
+  times, fed:liveStints({timing:{session:"s", elapsed:6000, stints, limits:times}, edits:{s:{2:{stopAndGo:true}, 3:{trackLimits:-1}}}})
+    .rows.slice(0, 3).map(row => row.trackLimits),
+  levels:[0, 4, 5, 6, 9, 10, 12].map(count => trackLimitStatus(count))}));
+"""
+        result = subprocess.run([shutil.which("node"), "-e", script], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, check=True)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["counts"], [4, 5, 5, None])
+        self.assertEqual(data["other"], 0)
+        self.assertEqual(data["times"], [100, 4100, 4500, 5020, 5500])
+        self.assertEqual(data["fed"], [2, 2, 2])
+        self.assertEqual([item["level"] for item in data["levels"]],
+                         ["clear", "clear", "warning", "penalty", "penalty", "penalty", "penalty"])
+        self.assertTrue(all("Drive-through penalty" in item["text"] for item in data["levels"][3:5]))
+        self.assertTrue(all(item["text"].startswith("60 s stop and go") for item in data["levels"][5:]))
+
     def test_last_stint_may_be_short_and_stop_and_go_needs_green(self):
         script = r"""
 const {simulate, nextPitCall, stopAndGoConflict, defaults, newStops} = require("./race/assets/proposal.js");
@@ -1004,7 +1036,7 @@ process.stdout.write(JSON.stringify({full:drives(24), short:drives(16.5), at, la
         self.assertEqual(data["none"], "")
         # The desk and the shared copy must keep the same rules.
         copies = [(root / "race/assets" / name).read_text(encoding="utf-8") for name in ("dashboard.html", "proposal.js")]
-        for name in ("minimumStint", "lastStintMinimum", "stopAndGoConflict", "allocate", "pitInWindow", "proposeRemainingStrategy"):
+        for name in ("minimumStint", "lastStintMinimum", "stopAndGoConflict", "trackLimitStatus", "trackLimitTimes", "allocate", "pitInWindow", "proposeRemainingStrategy"):
             bodies = [re.search(r"^function " + name + r"\(.*?^}", text, re.S | re.M).group() for text in copies]
             self.assertEqual(bodies[0], bodies[1], name)
 

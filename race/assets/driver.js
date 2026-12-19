@@ -91,6 +91,7 @@ if (typeof window !== 'undefined' && window.t3Driver && window.t3Proposal) {
   let start = null;
   let view = 'mine';
   let shownStints = '';
+  let shownLimits = '';
 
   const $ = id => document.getElementById(id);
   const text = (id, value) => { const node = $(id); if (node) node.textContent = value; };
@@ -180,6 +181,7 @@ if (typeof window !== 'undefined' && window.t3Driver && window.t3Proposal) {
       edits: readJson('portimao-248-actual-overrides-v1') || {},
       timing: timing && {
         session: (timing.session ?? 'live-waiting') + '-' + carNumber(), elapsed, stints: ourCar(timing.cars)?.stints || [],
+        limits: proposal.trackLimitTimes(timing.messages, carNumber()),
       },
       raceSeconds: timing?.clock?.raceSeconds,
     });
@@ -316,6 +318,7 @@ if (typeof window !== 'undefined' && window.t3Driver && window.t3Proposal) {
         ['finish', 'Finish', timeCell(stint.finish, basis.finish, planned?.finish)],
         ['drive', 'Drive', valueCell(basis.drive, clock(drive), '',
           race.live && planned && clock(plannedDrive), drive - plannedDrive)],
+        ['limits', 'Track limits', limitCell(stint.trackLimits)],
         ['stop', 'After', stopPills(stint.stop)], ['state', '', [state]],
       ]) {
         const cell = document.createElement('td');
@@ -333,6 +336,23 @@ if (typeof window !== 'undefined' && window.t3Driver && window.t3Proposal) {
     }));
     $('stint-empty').hidden = rows.length > 0;
     $('name-note').hidden = !race.rows.length || race.rows.some(isMine);
+  }
+  // The stint on the car now, whoever drives it.
+  function paintTrackLimits() {
+    const stint = race.live ? race.rows.filter(row => row.state !== 'upcoming').at(-1) : null;
+    const next = JSON.stringify([stint?.driverStintNumber, stint?.driver, stint?.trackLimits]);
+    if (next === shownLimits) return;
+    shownLimits = next;
+    const status = stint && proposal.trackLimitStatus(stint.trackLimits);
+    $('track-limits').dataset.level = status?.level ?? 'clear';
+    text('track-limit-count', stint ? stint.trackLimits : '—');
+    text('track-limit-stint', stint ? 'Stint ' + stint.driverStintNumber + (stint.driver ? ' · ' + stint.driver : '') : 'No stint on the car yet');
+    text('track-limit-status', status?.text ?? '');
+  }
+  function limitCell(count) {
+    if (count == null) return ['—'];
+    const level = proposal.trackLimitStatus(count).level;
+    return [level === 'clear' ? String(count) : pill(String(count), 'limit')];
   }
   function tick() {
     const mine = race.rows.filter(stint => sameName(stint.driver, boot.driverName));
@@ -355,6 +375,7 @@ if (typeof window !== 'undefined' && window.t3Driver && window.t3Proposal) {
     refreshPlan();
     tick();
     paintStints();
+    paintTrackLimits();
     const car = timing ? ourCar(timing.cars) : null;
     paintTeam(teamRanking(race.rows, car?.lapTimes));
     text('session-name', timing?.name || (liveTiming ? 'Waiting for timing' : 'No live session'));

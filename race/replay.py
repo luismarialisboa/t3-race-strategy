@@ -71,6 +71,8 @@ MESSAGES = sorted([
     *(message(p["to"], "Green flag. Racing resumes.") for p in PERIODS),
     message(870, "Car #248: 5-second penalty for repeated track limits.", 248,
             dict(type="time", seconds=5)),
+    *(message(at, f"WARNING FLAG #{car} - TRACK LIMITS", car)
+      for at, car in ((300, 248), (1000, 248), (1200, 45), (1600, 248), (2200, 248), (2800, 248), (3400, 248))),
     message(1470, "Car #45: drive-through for speeding in the pit lane.", 45,
             dict(type="drive-through")),
     message(DURATION, "Chequered flag. Practice replay complete."),
