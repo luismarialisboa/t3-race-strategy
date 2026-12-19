@@ -123,6 +123,10 @@
   function isPenalty(message) {
     return Boolean(message?.sanction) || /penalty/i.test(message?.type || '');
   }
+  // A penalty can name several cars, and its reason can name others.
+  function isFor(message, car) {
+    return (message.sanction?.cars ?? message.cars ?? [message.car]).includes(car.no);
+  }
   function messageKey(message) {
     return String(message?.ref || [message?.time, message?.car, message?.text].join('|'));
   }
@@ -139,7 +143,7 @@
   function stintPenalties(car, stint, messages) {
     const {start,end} = stint;
     return (messages || []).filter(message => {
-      if (!isPenalty(message) || message.car !== car.no || !Number.isFinite(message.time)) return false;
+      if (!isPenalty(message) || !isFor(message, car) || !Number.isFinite(message.time)) return false;
       return message.time >= start && message.time <= end;
     });
   }
@@ -222,7 +226,7 @@
       items.push({label:'Stop and go', text:held ? 'A stop-and-go cannot be served under SC or FCY.' : 'This pit stop serves a stop-and-go.'});
     }
     for (const message of timing?.messages || []) {
-      if (message.car !== car.no || !message.sanction) continue;
+      if (!message.sanction || !isFor(message, car)) continue;
       if (!Number.isFinite(message.time) || message.time < start || message.time > elapsed) continue;
       items.push({label:penaltyLabel(message), text:message.text || ''});
     }
@@ -573,7 +577,7 @@
     $('car-state').dataset.where = where;
     setIcon('where-icon', where === 'pit' ? 'i-garage' : where === 'track' ? 'i-car' : 'i-clock');
     text('car-state-label', where === 'pit' ? 'In the pits' : where === 'track' ? 'On track' : 'Not in the feed');
-    const call = proposal.nextPitCall({
+    const planned = proposal.nextPitCall({
       settings:plan?.config, stops:plan?.stops, alternate, edits,
       timing:{
         session,
@@ -581,6 +585,8 @@
       },
       inPits:inPits(ours), raceSeconds:timing.clock?.raceSeconds,
     });
+    // The card, the crew banner and its alerts all count down to the latest pit entry.
+    const call = {...planned, ...proposal.latestPitCall(planned, elapsed)};
     const pit = $('pit-card');
     pit.dataset.state = call.state;
     paintStop('stop-chip', 'stop-icon', 'stop-class', call.stopClass);
@@ -615,7 +621,7 @@
     $('pit-time').dataset.kind = 'time';
     const overdue = call.state === 'overdue';
     setIcon('pit-kicker-icon', call.state === 'exit' ? 'i-garage' : overdue ? 'i-clock' : 'i-watch');
-    text('pit-kicker-text', call.state === 'exit' ? 'Pit exit' : overdue ? 'Pit overdue' : 'Next pit');
+    text('pit-kicker-text', call.state === 'exit' ? 'Pit exit' : overdue ? 'Pit overdue' : call.latest ? 'Max time to pit' : 'Next pit');
     text('pit-laps-text', '');
     text('pit-note', call.state === 'exit' ? 'Getting in' : overdue ? 'Still out' : 'Gets in next');
     syncNextPitClock(call, Number(plan?.config?.pace) || 145);

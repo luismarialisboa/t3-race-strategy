@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from .feeds import workspace_snapshot
 from .raceclock import same_session, session_identity
+from .sanctions import with_sanctions
 from .models import Membership, Profile, Section, TimingFrame, TimingPlayback, TimingRecording, Workspace
 
 FRAME_SECONDS = 10
@@ -196,7 +197,7 @@ def recorded_snapshot(playback):
         return {"session": None, "status": "No recorded timing", "running": False, "elapsed": None,
                 "cars": [], "messages": [], "neutralizations": []}
     base_id = frames.filter(offset__lte=frame.offset, keyframe=True).order_by("-offset").values_list("id", flat=True).first()
-    data = unpack(frame.payload, load_keyframe(base_id) if not frame.keyframe else None)
+    data = with_sanctions(unpack(frame.payload, load_keyframe(base_id) if not frame.keyframe else None))
     if data.get("elapsed") is not None and data.get("running"):
         data["elapsed"] += data.get("clockAge") or 0
     # Return the recorded state at each sample. Rewinding never projects time past a frame.

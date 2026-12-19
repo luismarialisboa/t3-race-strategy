@@ -76,7 +76,8 @@ def state_from_message(message):
 CAR_LIST = re.compile(
     r"(?:\bcars\s*#?\s*)(\d{1,4}(?:(?:\s*(?:,|&|/|\+)\s*(?:and\s+)?|\s+and\s+)#?\s*\d{1,4}\b"
     r"(?![:.]\d|\s*-?\s*(?:s|secs?|seconds?|mins?|minutes?|laps?)\b))*)", re.I)
-CAR_NUMBER = re.compile(r"(?:\bcar\s*#?\s*|#)(\d{1,4})\b", re.I)
+# Race Control sometimes leaves out the space after a number, as in "CAR #432UNDER INVESTIGATION".
+CAR_NUMBER = re.compile(r"(?:\bcar\s*#?\s*|#)(\d{1,4})(?:\b|(?=[a-z]{3}))", re.I)
 
 def mentioned_cars(text):
     """Every car number named in a message, in reading order."""
@@ -208,6 +209,7 @@ class TimingSession:
             return self._snapshot()
 
     def _messages(self, elapsed):
+        from .sanctions import read_penalties  # It uses this module.
         tags = {1:"Race Director",2:"Penalty notice",3:"Race Director report",4:"Race Control",5:"Timing"}
         rows = []
         for identifier,(stamp,value,kind) in self.messages.items():
@@ -218,11 +220,11 @@ class TimingSession:
                          "type":tags.get(kind,"Timing message"),"text":value,
                          "ref":identifier if known else "",
                          "key":f"id:{identifier}" if known else f"at:{stamp}:{value}"})
-        return rows
+        return read_penalties(rows)
 
     def _snapshot(self):
         result = {"status":self.status,"session":None,"cars":[],"messages":[],"elapsed":None,"remaining":self.remaining,
-                  "flag":None,"neutralizations":[],"pitSupported":False,
+                  "flag":None,"neutralizations":[],"pitSupported":False,"penaltySupported":True,
                   "build":CONNECTOR_BUILD,"passagesReceived":sum(item["no"]>=0 for item in self.events.values())}
         if self.session is None:
             return result

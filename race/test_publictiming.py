@@ -5,6 +5,7 @@ from django.test import SimpleTestCase
 
 from . import portimao
 from .publictiming import CONNECTED, SECOND, UNKNOWN, PublicSession, ReloadRequested, gap_value, page_details, unpack
+from .sanctions import read_penalties, sanction_in, with_sanctions
 from .teamstream import TimingSession
 
 START = 850_991_400 * SECOND
@@ -192,6 +193,76 @@ class PublicTimingTests(SimpleTestCase):
         rows = self.session.snapshot()["messages"]
         self.assertEqual([(row["ref"], row["time"], row["cars"], row["type"]) for row in rows],
                          [("b", 20, [75, 175], "Race Control"), ("c", 40, [248], "Penalty notice")])
+
+    def test_penalties_are_read_for_every_car_that_got_one(self):
+        for text, kind, cars in (
+            ("DRIVE THROUGH CARS #248 #69 #126 - OVERTAKING BEFORE THE LINE SC POCEDURE 7", ("drive-through", None), [248, 69, 126]),
+            ("DRIVE THROUGH CARS #71#911 #24 #481 - OVERTAKING DURING SC PROCEDURE 3", ("drive-through", None), [71, 911, 24, 481]),
+            ("DRIVE THROUGH CARS #38 #592 - OVERTAKING CAR #126 BEFORE THE LINE", ("drive-through", None), [38, 592]),
+            ("STOP & GO 60 SEC CAR #284 - EXIT PIT LANE WITH RED LIGHT", ("stop-and-go", 60), [284]),
+            ("Car #248: 5-second penalty for repeated track limits.", ("time", 5), [248]),
+            ("CAR #248 - 10 SEC TIME PENALTY - CONTACT WITH CAR #33", ("time", 10), [248]),
+            ("Cars 45 and 248, 10 second penalty", ("time", 10), [45, 248]),
+            ("CAR #5 DRIVE THROUGH TO BE SERVED WITHIN THE NEXT 3 LAPS", ("drive-through", None), [5]),
+            ("TIME PENALTY 30 SECONDS CAR #7 - PIT LANE SPEED", ("time", 30), [7]),
+        ):
+            found = sanction_in(text)
+            self.assertIsNotNone(found, text)
+            self.assertEqual(((found["type"], found.get("seconds")), found["cars"]), (kind, cars), text)
+        for text in (
+            "CARS #38 #592 UNDER INVESTIGATION- OVERTAKING CAR #126 BEFORE THE LINE IN SC3",
+            "WARNING FLAG #33 - TRACK LIMITS", "DRIVE THROUGH CAR #18 CANCELLED", "DRIVE THROUGH SERVED CAR #18",
+            "CAR #18 NO PENALTY", "TEAM MANAGER CAR #18 PLEASE REPORT TO RACE CONTROL IMMEDIATELY",
+        ):
+            self.assertIsNone(sanction_in(text), text)
+
+    def test_later_messages_cancel_correct_and_repeat_penalties(self):
+        def standing(*messages):
+            rows = read_penalties([{"time": time, "text": text} for time, text in messages])
+            return [row["sanction"] and row["sanction"]["cars"] for row in rows]
+        given = (100, "DRIVE THROUGH CARS #248 #69 - OVERTAKING SC PROCEDURE 7")
+        self.assertEqual(standing(given, (900, "DRIVE THROUGH CAR #248 CANCELLED")), [[69], None])
+        self.assertEqual(standing(given, (900, "PENALTY CAR #69 RESCINDED")), [[248], None])
+        for text in ("CAR #248 LAP TIME REMOVED", "STOP & GO CAR #248 CANCELLED", "CAR #248 NO FURTHER ACTION",
+                     "DRIVE THROUGH CAR #248 SERVED"):
+            self.assertEqual(standing(given, (900, text)), [[248, 69], None], text)
+        # Sent again at once it is the same penalty, and much later it is another one.
+        self.assertEqual(standing(given, (160, given[1])), [[], [248, 69]])
+        self.assertEqual(standing(given, (5000, given[1])), [[248, 69], [248, 69]])
+        self.assertEqual(standing(given, (160, "DRIVE THROUGH CAR #248 - OVERTAKING SC PROCEDURE 8")), [[248, 69], [248]])
+        self.assertEqual(standing(given, (400, "CORRECTION: STOP & GO 60 SEC CAR #69 - OVERTAKING")), [[248], [69]])
+        two = ((100, "DRIVE THROUGH CAR #5 - SC PROCEDURE 1"), (5000, "DRIVE THROUGH CAR #5 - PIT SPEED"))
+        self.assertEqual(standing(*two, (6000, "DRIVE THROUGH CAR #5 CANCELLED - SC PROCEDURE 1")), [[], [5], None])
+
+    def test_messages_follow_the_official_list(self):
+        one = {"Id": "a", "t": "DRIVE THROUGH CAR #7 - SPEED", "ts": at(5)}
+        two = {"Id": "b", "t": "DRIVE THROUGH CAR #8 - SPEED", "ts": at(20)}
+        self.load(30, self.row(), messages=[one, two])
+        def texts():
+            return [row["text"] for row in self.session.snapshot()["messages"]]
+        self.tell("m_c", {"Id": "c", "t": "CAR #432UNDER INVESTIGATION", "l": 1}, 400)
+        self.assertEqual(self.session.snapshot()["messages"][-1]["cars"], [432])
+        # A list from just before the newest message does not remove it. A withdrawn one goes.
+        self.session.refresh_log([one | {"t": "DRIVE THROUGH CAR #9 - SPEED"}])
+        self.assertEqual(texts(), ["DRIVE THROUGH CAR #9 - SPEED", "CAR #432UNDER INVESTIGATION"])
+        self.session.refresh_log(None)
+        self.assertEqual(len(texts()), 2)
+        self.tell("e_d", "a", 401)
+        self.assertEqual(texts(), ["CAR #432UNDER INVESTIGATION"])
+
+    def test_live_penalties_reach_the_totals(self):
+        self.load(30, self.row(), messages=[{"Id": "d", "t": "DRIVE THROUGH CARS #7 #248 - OVERTAKING", "ts": at(20)}])
+        snapshot = self.session.snapshot()
+        self.assertTrue(snapshot["penaltySupported"])
+        self.assertEqual(snapshot["startedAt"], "2026-12-19T10:30:00+00:00")
+        message, = snapshot["messages"]
+        self.assertEqual((message["type"], message["sanction"]),
+                         ("Penalty notice", {"type": "drive-through", "cars": [7, 248]}))
+        stream = TimingSession()
+        stream.messages["1"] = (None, "STOP & GO 60 SEC CAR #248 - RED LIGHT", 4)
+        self.assertEqual(stream._messages(None)[0]["sanction"], {"type": "stop-and-go", "seconds": 60, "cars": [248]})
+        old = {"messages": [{"text": "DRIVE THROUGH CAR #248 - OVERTAKING", "car": 248}]}
+        self.assertEqual(with_sanctions(old)["messages"][0]["sanction"]["cars"], [248])
 
     def test_waits_for_the_start_then_begins_again_for_the_next_heat(self):
         self.load(rows=self.row(), heat={"n": "Q1", "s": 0, "e": 5400 * SECOND, "f": -1})

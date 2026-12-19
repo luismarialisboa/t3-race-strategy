@@ -179,15 +179,15 @@ function proposeRemainingStrategy(settings,reference,history) {
   }
   const burn = fuelUsed(settings,1);
   const target = Number(settings.fuel);
-  const reserve = Number(settings.reserve);
   const driving = Math.max(0,(currentEntry ?? elapsed)-start);
   const minStint = Math.max(minimumStint(settings),Math.ceil(Number(settings.pace)));
   if (currentEntry != null && driving+carried < minStint) {
     return failure('Pit entry was before the '+settings.min+' min stint minimum. Replanning resumes after pit exit.');
   }
   const measured = currentFuel ?? startingFuel-burn*driving;
-  const fullCap = Math.floor(Math.min(Number(settings.max)*60,(target-reserve)/burn));
-  const firstCap = Math.floor(Math.min(Number(settings.max)*60-carried,driving+(measured-reserve)/burn));
+  // Fuel sets the refuelling time, never the stint length.
+  const fullCap = Math.floor(Number(settings.max)*60);
+  const firstCap = Math.floor(Number(settings.max)*60-carried);
   const minimum = [currentEntry == null ? Math.max(Math.ceil(driving),minStint-carried) : Math.round(driving),
     ...Array(remaining).fill(minStint)];
   // With no stop left, the current stint is the last one.
@@ -196,7 +196,7 @@ function proposeRemainingStrategy(settings,reference,history) {
   const maximum = [currentEntry == null ? firstCap : Math.min(firstCap,Math.round(driving)),
     ...Array(remaining).fill(fullCap)];
   if (minimum.some((value,index)=>value > maximum[index])) {
-    return failure('No proposal within the current fuel reserve and minimum/maximum stint limits.');
+    return failure('No proposal within the minimum/maximum stint limits.');
   }
   const counts = {short,long};
   const selected = {short:0,long:0};
@@ -221,21 +221,23 @@ function proposeRemainingStrategy(settings,reference,history) {
   const longMinimumTime = Math.max(longMinimum,Number(settings.long));
   const fleet = driversOf(settings);
   const minDrive = minimum.reduce((sum,time)=>sum+time,0);
-  const maxDrive = maximum.reduce((sum,time)=>sum+time,0);
+  // Stints aim for the target. An empty target means the maximum.
+  const goal = Math.min(fullCap,Math.max(minStint,Math.floor(Number(settings.target)*60) || fullCap));
+  const capped = cap => maximum.map((value,index)=>Math.min(value,Math.max(minimum[index],index ? cap : cap-carried)));
+  let limits = maximum;
 
+  // Each stint in turn runs up to its limit while the later minimums allow, so the cut lands on the end of the race.
   function build(total) {
     let left = total, at = start;
     const rows = [];
     let invalid = false;
     for (let index=0;index<minimum.length;index++) {
       const restMin = minimum.slice(index+1).reduce((sum,time)=>sum+time,0);
-      const restMax = maximum.slice(index+1).reduce((sum,time)=>sum+time,0);
-      const seconds = Math.max(minimum[index],left-restMax,
-        Math.min(maximum[index],left-restMin,Math.round(left/(minimum.length-index))));
+      const seconds = Math.max(minimum[index],Math.min(limits[index],left-restMin));
       left -= seconds;
       const finish = index === 0 && currentEntry != null ? currentEntry : at+seconds;
       const fuel = index ? target-burn*seconds : measured-burn*(seconds-driving);
-      let stop = service[index] ? stopBudget(settings,service[index],Math.max(0,target-fuel)) : null;
+      let stop = service[index] ? stopBudget(settings,service[index],Math.min(target,Math.max(0,target-fuel))) : null;
       if (stop) {
         const minimumTime = stop.kind === 'long' ? longMinimumTime : shortMinimumTime;
         const occupied = index === 0 && currentEntry != null ? elapsed-currentEntry : 0;
@@ -249,9 +251,21 @@ function proposeRemainingStrategy(settings,reference,history) {
     return {rows,finish:at,invalid};
   }
 
-  const impossible = 'No proposal fits the remaining mandatory stops, fuel and stint limits.';
-  let low = minDrive, high = maxDrive;
-  if (build(low).finish > duration || build(high).finish < duration) return failure(impossible);
+  const impossible = 'No proposal fits the remaining mandatory stops and stint limits.';
+  const longest = cap => {
+    limits = capped(cap);
+    return limits.reduce((sum,time)=>sum+time,0);
+  };
+  if (build(minDrive).finish > duration || build(longest(fullCap)).finish < duration) return failure(impossible);
+  // A target too short to reach the end of the race is raised just enough.
+  let cap = goal, capHigh = fullCap;
+  while (cap < capHigh) {
+    const mid = Math.floor((cap+capHigh)/2);
+    if (build(longest(mid)).finish >= duration) capHigh = mid;
+    else cap = mid+1;
+  }
+  const raised = cap > goal ? Math.ceil(cap/6)/10 : null;
+  let low = minDrive, high = longest(cap);
   while (low < high) {
     const mid = Math.ceil((low+high)/2);
     if (build(mid).finish <= duration) low = mid;
@@ -271,8 +285,8 @@ function proposeRemainingStrategy(settings,reference,history) {
       later.finish += gap;
     }
   }
-  return {rows:result.rows,message:'Proposed · '+owed.short+' short and '+owed.long+
-    ' long stops remaining · '+(stopsUsed+remaining)+' mandatory stops total.'};
+  return {rows:result.rows,raised,message:'Proposed · '+owed.short+' short and '+owed.long+
+    ' long stops remaining · '+(raised ? 'target stint raised to '+raised+' min · ' : '')+(stopsUsed+remaining)+' mandatory stops total.'};
 }
 
 function actualProjection(timing,edits,reference,settings) {
@@ -343,16 +357,16 @@ function remainingStopPlan(plan,index,owed,kind) {
 function pitInWindow(settings,start,fuelAt,maximumDrive,stops,recordedSeconds,carried=0) {
   const duration = raceDuration(settings);
   const targetFuel = Number(settings.fuel);
-  const reserve = Number(settings.reserve);
-  const fullStint = Math.min(Number(settings.max)*60,(targetFuel-reserve)*3600/Number(settings.burnHour));
+  const refill = litres => Math.min(targetFuel,Math.max(0,litres));
+  const fullStint = Number(settings.max)*60;
   const minimumDrive = minimumStint(settings);
   if (!stops.length || maximumDrive < Math.max(0,minimumDrive-carried) || fullStint < minimumDrive) return null;
   const [next,...later] = stops;
-  const stopTime = drive => recordedSeconds ?? stopBudget(settings,next,Math.max(0,targetFuel-fuelAt(drive))).total;
-  const minFuel = fuelUsed(settings,minimumDrive);
+  const stopTime = drive => recordedSeconds ?? stopBudget(settings,next,refill(targetFuel-fuelAt(drive))).total;
+  const minFuel = refill(fuelUsed(settings,minimumDrive));
   const minimumAfter = later.reduce((sum,stop)=>sum+minimumDrive+stopBudget(settings,stop,minFuel).total,lastStintMinimum(settings));
   const maximumAfter = later.reduce((sum,stop)=>
-    sum+fullStint+stopBudget(settings,stop,fuelUsed(settings,fullStint)).total,fullStint);
+    sum+fullStint+stopBudget(settings,stop,refill(fuelUsed(settings,fullStint))).total,fullStint);
   const total = drive => start+drive+stopTime(drive);
   const firstPossible = Math.ceil(start+Math.max(0,minimumDrive-carried));
   const lastPossible = Math.floor(start+maximumDrive);
@@ -383,7 +397,7 @@ function currentPitWindow(settings,proposal,inPits) {
   const burn = fuelUsed(settings,1);
   const windowStart = proposal.start;
   const empty = {earliest:null,latest:null,kind,inPit:Boolean(inPits) || proposal.currentEntry != null};
-  if (!(burn > 0) || !Number.isFinite(windowStart) || !kind) return empty;
+  if (!Number.isFinite(windowStart) || !kind) return empty;
   const schedule = [...Array(proposal.index),...proposal.rows];
   const stops = remainingStopPlan(schedule,proposal.index,owed,kind);
   const driveEnd = proposal.currentEntry ?? proposal.elapsed;
@@ -392,7 +406,7 @@ function currentPitWindow(settings,proposal,inPits) {
   const anchor = measured ? proposal.currentFuel : proposal.startingFuel;
   const fuelAt = seconds => anchor-burn*(seconds-tankReference);
   const carried = Math.max(0,windowStart-proposal.driverStart);
-  const driveCap = Math.min(Number(settings.max)*60-carried,tankReference+(anchor-Number(settings.reserve))/burn);
+  const driveCap = Number(settings.max)*60-carried;
   const window = stops.length ? pitInWindow(settings,windowStart,fuelAt,driveCap,stops,null,carried) : null;
   return {...empty,earliest:window?.earliest ?? null,latest:window?.latest ?? null};
 }
@@ -408,6 +422,10 @@ function calculateAlternateStint(settings,stint,startingFuel=Number(settings.fue
   return {...stint,...fuel,seconds,long:seconds > settings.max*60,low:fuel.fuel < settings.reserve-1e-8};
 }
 
+/* Each alternative plan has its own target stint time. Without one, stints aim for the maximum. */
+function planTarget(alternate) {
+  return alternate?.targets?.[alternate.view] ?? '';
+}
 function referencePlan(settings,stops,alternate) {
   const alternative = alternate?.plans?.[alternate.view] ?? (alternate?.view === 'alternate' ? alternate.stints : null);
   if (Array.isArray(alternative)) {
@@ -472,6 +490,7 @@ function nextPitCall({settings,stops,alternate,edits,timing,inPits,raceSeconds})
   if (!driversOf(resolved).length) resolved.drivers = defaults.drivers;
   const planStops = Array.isArray(stops) && stops.length ? stops : newStops(resolved);
   const reference = referencePlan(resolved,planStops,alternate);
+  resolved.target = planTarget(alternate);
   Object.assign(resolved,liveSettings(resolved,raceSeconds));
   const sessionEdits = edits && timing && edits[timing.session] || {};
   const proposal = actualProjection(
@@ -519,6 +538,15 @@ function nextPitCall({settings,stops,alternate,edits,timing,inPits,raceSeconds})
   };
 }
 
+/* The last moment the car can pit: the maximum stint and the stops still owed both allow it.
+   In the pits, or without a pit window, the pit call is kept as it is. */
+function latestPitCall(call,elapsed) {
+  const latest = call.window?.latest;
+  if (!['pit','overdue'].includes(call.state) || !Number.isFinite(latest)) return {state:call.state,timeLeft:call.timeLeft,latest:false};
+  const timeLeft = latest-elapsed;
+  return {state:timeLeft < 0 ? 'overdue' : 'pit',timeLeft,latest:true};
+}
+
 /* Every stint of the race in order: driven ones as recorded, then the live proposal.
    Without a proposal the saved plan is followed from where the car is now.
    `planned` is the same stint in the saved plan, to compare with. */
@@ -527,6 +555,7 @@ function liveStints({settings,stops,alternate,edits,timing,raceSeconds}) {
   if (!driversOf(resolved).length) resolved.drivers = defaults.drivers;
   const planStops = Array.isArray(stops) && stops.length ? stops : newStops(resolved);
   const reference = referencePlan(resolved,planStops,alternate);
+  resolved.target = planTarget(alternate);
   const plannedAt = index => {
     const stint = reference[index];
     return stint ? {driver:stint.driver || '',start:stint.start,finish:stint.finish} : null;
@@ -636,6 +665,6 @@ function currentDriverStint(timing,edits,settings) {
   return {start,end,visits};
 }
 
-const t3Proposal = {driverOnCar,trackLimitStatus,trackLimitTimes,stopAndGoConflict,currentDriverStint,nextPitCall,liveStints,drivenSeconds,expectedSeconds,defaults,newStops,simulate,actualProjection,referencePlan};
+const t3Proposal = {driverOnCar,trackLimitStatus,trackLimitTimes,stopAndGoConflict,currentDriverStint,nextPitCall,latestPitCall,liveStints,drivenSeconds,expectedSeconds,defaults,newStops,simulate,actualProjection,referencePlan};
 if (typeof module !== 'undefined' && module.exports) module.exports = t3Proposal;
 if (typeof window !== 'undefined') window.t3Proposal = t3Proposal;

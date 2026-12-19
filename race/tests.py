@@ -997,6 +997,96 @@ process.stdout.write(JSON.stringify({counts:rows.slice(0, 4).map(row => row.trac
         self.assertTrue(all("Drive-through penalty" in item["text"] for item in data["levels"][3:5]))
         self.assertTrue(all(item["text"].startswith("60 s stop and go") for item in data["levels"][5:]))
 
+    def test_pit_card_counts_down_to_the_latest_pit_entry(self):
+        script = r"""
+const {nextPitCall, latestPitCall, defaults, newStops} = require("./race/assets/proposal.js");
+const at = (elapsed, inPits=false, entry) => {
+  const call = nextPitCall({settings:defaults, stops:newStops(defaults), alternate:null, edits:{}, inPits,
+    timing:{session:"s", elapsed, lapTimes:[], stints:[{start:0, entry, driver:"Driver 1"}]}});
+  return {call, shown:latestPitCall(call, elapsed)};
+};
+process.stdout.write(JSON.stringify({early:at(600), late:at(5800), pitted:at(4300, true, 4000),
+  none:latestPitCall({state:"pit", timeLeft:50, window:{latest:null}}, 10)}));
+"""
+        result = subprocess.run([shutil.which("node"), "-e", script], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, check=True)
+        data = json.loads(result.stdout)
+        # 95 minutes is the maximum stint, and the proposal runs up to it.
+        self.assertEqual(data["early"]["shown"], {"state": "pit", "timeLeft": 5700 - 600, "latest": True})
+        self.assertEqual(data["early"]["call"]["timeLeft"], data["early"]["shown"]["timeLeft"])
+        self.assertEqual(data["late"]["shown"], {"state": "overdue", "timeLeft": -100, "latest": True})
+        self.assertEqual(data["pitted"]["shown"]["state"], "exit")
+        self.assertEqual(data["pitted"]["shown"]["timeLeft"], data["pitted"]["call"]["timeLeft"])
+        self.assertEqual(data["none"], {"state": "pit", "timeLeft": 50, "latest": False})
+
+    def test_dashboard_scripts_parse(self):
+        script = r"""
+const html = require("fs").readFileSync("race/assets/dashboard.html", "utf8");
+const scripts = [...html.matchAll(/<script(?![^>]*(?:src|json))[^>]*>([\s\S]*?)<\/script>/g)];
+for (const [, code] of scripts) new Function(code);
+process.stdout.write(String(scripts.length));
+"""
+        result = subprocess.run([shutil.which("node"), "-e", script], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(int(result.stdout), 0)
+
+    def test_proposal_runs_stints_to_the_maximum_and_cuts_the_end(self):
+        script = r"""
+const {actualProjection, nextPitCall, simulate, defaults, newStops} = require("./race/assets/proposal.js");
+const run = (extra, elapsed=600, stints=[{start:0, driver:"Driver 1"}]) => {
+  const settings = {...defaults, ...extra}, stops = newStops(settings);
+  const timing = {session:"s", elapsed, lapTimes:[], stints};
+  return {...actualProjection(timing, {}, simulate(settings, stops).stints, settings),
+    window:nextPitCall({settings, stops, alternate:null, edits:{}, inPits:false, timing}).window};
+};
+const few = {hours:"6", shortCount:"3", longCount:"0"};
+const targets = {alternate:"95", "alternate-2":"90"};
+const plans = Object.fromEntries(["original", "alternate", "alternate-2", "alternate-3"].map(view => [view, nextPitCall({
+  settings:defaults, stops:newStops(defaults), alternate:{view, plans:{}, targets}, edits:{}, inPits:false,
+  timing:{session:"s", elapsed:600, lapTimes:[], stints:[{start:0, driver:"Driver 1"}]}}).target]));
+process.stdout.write(JSON.stringify({plans, full:run({}), few:run(few), thirsty:run({burnHour:"40"}),
+  aimed:run({target:"90"}), low:run({target:"70"}), past:run({target:"90"}, 5500), unset:run({target:undefined}),
+  later:run({}, 6000, [{start:0, entry:5400, exit:5530, driver:"Driver 1"}, {start:5530, driver:"Driver 2"}])}));
+"""
+        result = subprocess.run([shutil.which("node"), "-e", script], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, check=True)
+        data = json.loads(result.stdout)
+        for name, stints in (("full", 16), ("few", 4), ("thirsty", 16), ("later", 15)):
+            rows = data[name]["rows"]
+            drives = [row["seconds"] for row in rows]
+            self.assertEqual(len(rows), stints, (name, data[name]["message"]))
+            self.assertEqual(rows[-1]["finish"], 6 * 3600 if name == "few" else 86400, name)
+            self.assertEqual(drives, sorted(drives, reverse=True), name)
+            self.assertEqual(drives[0], 5700, name)
+            self.assertGreaterEqual(min(drives[:-1]), 3600, name)
+            self.assertLess(drives[-1], 3600 if name != "few" else 5700, name)
+            # Only the stint where the cut begins may sit between the minimum and the maximum.
+            self.assertLessEqual(sum(3600 < seconds < 5700 for seconds in drives[:-1]), 1, name)
+            for row in rows[:-1]:
+                self.assertLessEqual(row["stop"]["litres"], 35, name)
+        self.assertEqual([row["seconds"] for row in data["few"]["rows"][:3]], [5700] * 3)
+        # A target below the maximum sets the stint length, and the pit window still reaches the maximum.
+        aimed = [row["seconds"] for row in data["aimed"]["rows"]]
+        self.assertEqual(aimed[:14], [5400] * 14)
+        self.assertLess(aimed[-1], 3600)
+        self.assertEqual(data["aimed"]["window"]["latest"], 5700)
+        self.assertNotIn("raised", data["aimed"]["message"])
+        # Too short a target cannot fill the race, so it is raised evenly and the message says so.
+        low = [row["seconds"] for row in data["low"]["rows"]]
+        self.assertEqual(data["low"]["rows"][-1]["finish"], 86400)
+        self.assertTrue(4200 < max(low) < 5400)
+        self.assertLess(max(low) - min(low), 120)
+        self.assertIn("target stint raised to", data["low"]["message"])
+        # Already past the target: the proposal is to pit now.
+        self.assertEqual(data["past"]["rows"][0]["seconds"], 5500)
+        self.assertEqual(data["unset"]["rows"], data["full"]["rows"])
+        # Each alternative keeps its own target, and the open plan decides which one is used.
+        self.assertEqual([data["plans"][view] for view in ("original", "alternate", "alternate-2", "alternate-3")],
+                         [5700, 5700, 5400, 5700])
+        # A tank that cannot last the stint does not shorten it or its pit window.
+        self.assertEqual(data["thirsty"]["window"]["latest"], 5700)
+
     def test_last_stint_may_be_short_and_stop_and_go_needs_green(self):
         script = r"""
 const {simulate, nextPitCall, stopAndGoConflict, defaults, newStops} = require("./race/assets/proposal.js");

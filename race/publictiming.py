@@ -9,19 +9,23 @@ import json
 import re
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
+from .sanctions import read_penalties
 from .teamstream import CAUTIONS, clock_value, mentioned_cars
 
 HOST = "livetiming.getraceresults.com"
 LIMIT = 8 * 1024 * 1024
 UNKNOWN = 2**63 - 1  # The page sends this for a time that is not set yet.
 SECOND = 1_000_000  # Timestamps are microseconds since 1 January 2000, UTC.
+EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 SAME_HEAT = 600 * SECOND  # A start can be corrected by a moment. A larger change is another heat.
 FLAGS = {2: "Red", 3: "SC", 4: "Code 60", 5: "Finished", 6: "Green", 7: "FCY"}
 HISTORY_FLAGS = {"RedFlag": "Red", "YellowFlag": "SC", "PurpleFlag": "Code 60", "FullCourseYellow": "FCY"}
 DRIVER_COLUMNS = {"driver", "drivername", "currentdriver", "activedriver"}
 PIT_COLORS = {"-2", "-3"}  # The page marks in laps and out laps with these.
+LOG_INTERVAL = 60
 LOCAL_YELLOW = re.compile(r"^(double )?yellow flag at\b", re.I)
 CONNECTED = "Public live timing connected"
 
@@ -184,7 +188,13 @@ class PublicSession:
                 self.apply_passing(passing)
         elif handle in ("a_i", "a_u") and data:
             self.apply_statistics(data)
-        elif handle in ("m_i", "e_l") and isinstance(data, list):
+        elif handle == "e_l":
+            self.apply_log(json.loads(unpack(data)) if isinstance(data, str) and data else data)
+        elif handle == "e_a":
+            self.messages = {}
+        elif handle == "e_d" and data:
+            self.messages.pop(data, None)
+        elif handle == "m_i" and data:
             for message in data:
                 self.apply_message(message)
         elif handle in ("m_c", "e_m") and data:
@@ -418,6 +428,24 @@ class PublicSession:
         if whole(data.get("iC")) is not None:
             self.history = {index: entry for index, entry in self.history.items() if int(index) <= int(data["iC"])}
 
+    def apply_log(self, listed):
+        """Follow the official list of messages, also when Race Control took one away."""
+        if not listed:
+            return
+        for message in listed:
+            self.apply_message(message)
+        kept = {message.get("Id") for message in listed}
+        oldest = min((whole(message.get("ts")) or 0 for message in listed), default=0)
+        for identifier, message in list(self.messages.items()):
+            # The list can be a moment older than the stream, and it may not go back to the first message.
+            settled = self.clock() - message["heard"] > 2 * LOG_INTERVAL
+            if identifier not in kept and settled and (message["at"] or 0) >= oldest:
+                del self.messages[identifier]
+
+    def refresh_log(self, listed):
+        with self.lock:
+            self.apply_log(listed)
+
     def apply_message(self, message):
         identifier, text = message.get("Id"), message.get("t")
         if not identifier:
@@ -429,7 +457,7 @@ class PublicSession:
             known["at"] = stamp or known["at"]
         # Marshal post yellows change every few seconds and would bury the messages to the teams.
         elif text and not LOCAL_YELLOW.match(text.strip()):
-            self.messages[identifier] = {"text": text.strip(), "at": stamp or self.now()}
+            self.messages[identifier] = {"text": text.strip(), "at": stamp or self.now(), "heard": self.clock()}
 
     def neutralizations(self, elapsed, now):
         official = []
@@ -461,7 +489,11 @@ class PublicSession:
                 "car": cars[0] if cars else None, "cars": cars, "ref": identifier, "key": f"id:{identifier}",
                 "type": "Penalty notice" if re.search(r"\bpenalty\b", message["text"], re.I) else "Race Control",
             })
-        return sorted(rows, key=lambda row: row["time"] or 0)
+        rows = read_penalties(sorted(rows, key=lambda row: row["time"] or 0))
+        for row in rows:
+            if row["sanction"]:
+                row["type"] = "Penalty notice"
+        return rows
 
     def snapshot(self):
         with self.lock:
@@ -474,6 +506,7 @@ class PublicSession:
             "status": self.status, "session": None, "name": " · ".join(filter(None, (self.name, heat))),
             "cars": [], "elapsed": None, "remaining": None, "running": False, "flag": None,
             "flagSource": "Official live timing page", "neutralizations": [], "pitSupported": True,
+            "penaltySupported": True,
         }
         if not start or now is None:
             result["messages"] = self.message_rows(None, None)
@@ -499,6 +532,7 @@ class PublicSession:
         result.update(
             session=f"{self.name} | {heat} | {self.first_start // SECOND}", elapsed=elapsed(now), flag=flag,
             neutralizations=neutral, messages=self.message_rows(start, elapsed),
+            startedAt=(EPOCH + timedelta(seconds=start / SECOND)).isoformat(timespec="seconds"),
             running=flag not in ("Red", "Finished", None) and self.status == CONNECTED,
         )
         left = self.to_go(now)
@@ -629,6 +663,16 @@ def begin(query):
         print(f"Public live timing start: {type(error).__name__}: {error}", flush=True)
 
 
+def keep_log(session, event, stopped):
+    """Read the official list of messages again and again. The stream does not report every change to it."""
+    while not stopped.wait(LOG_INTERVAL):
+        try:
+            _stream, _build, state = page_details(fetch_text(f"/{event}"))
+            session.refresh_log(dict(state)["e_l"])
+        except Exception as error:  # The stream goes on, and the next round tries again.
+            print(f"Race Control messages were not read again. {type(error).__name__}: {error}", flush=True)
+
+
 def receive(session, event, sync):
     stream_id, build, state = page_details(fetch_text(f"/{event}"))
     session.load(state)
@@ -637,6 +681,8 @@ def receive(session, event, sync):
     query["connectionToken"] = json.loads(fetch_text(f"/lt/negotiate?{urlencode(query)}"))["ConnectionToken"]
     query = urlencode(query | {"transport": "serverSentEvents"})
     connection, response = fetch(f"/lt/connect?{query}", "text/event-stream", timeout=45)
+    stopped = threading.Event()
+    threading.Thread(target=keep_log, args=(session, event, stopped), daemon=True).start()
     try:
         started = False
         while True:
@@ -658,6 +704,7 @@ def receive(session, event, sync):
                 if isinstance(entry, list) and len(entry) == 2:
                     session.ingest(*entry)
     finally:
+        stopped.set()
         connection.close()
 
 

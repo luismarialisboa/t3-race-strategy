@@ -126,6 +126,13 @@ The top of the Strategy page holds the controls used during a race.
   named after it. This goes on until someone presses **Stop and save**, or one recording reaches 48 hours. The practice
   replay is the exception: its recording ends with the loop, and the desk says so.
 
+### Race Control messages and penalties
+
+The app follows the official message list of the public timing page and reads it again every minute, so changed and
+withdrawn messages are followed too. Marshal post yellow flags are left out. Drive-throughs, stop and go and time
+penalties count for every car they name. A message that cancels or corrects a penalty changes the totals, and the same
+penalty sent again within 10 minutes counts once. A value entered by hand always comes first.
+
 ## Engineer workflow
 
 Run `python manage.py test` with `T3_DEV=1`. The included GitHub Actions
